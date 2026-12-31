@@ -31,6 +31,10 @@ WINE="${WINE:-wine}"
 WINESERVER="${WINESERVER:-wineserver}"
 export WINE WINESERVER
 
+bars="${FIVENIGHTSATFREDDYSDEMO_BARS:-$data/bars}" # a small program, see clean_bars
+
+cover="${FIVENIGHTSATFREDDYSDEMO_COVER:-$data/cover}" # keeps the screen black while the game starts, see cover.c
+
 usage() {
   cat <<'USAGE'
 Usage: five-nights-at-freddys-demo [command]
@@ -151,6 +155,12 @@ cmd_install() {
   fi
   check_files "$from"
   make_prefix
+  if [ ! -x "$bars" ] && command -v gcc >/dev/null; then
+    gcc -O2 -o "$bars" "$here/bars.c" -lX11 2>/dev/null || echo "Note: bars.c could not be compiled, so white pieces can stay beside the picture." >&2
+  fi
+  if [ ! -x "$cover" ] && command -v gcc >/dev/null; then
+    gcc -O2 -o "$cover" "$here/cover.c" -lX11 -lXrandr 2>/dev/null || echo "Note: cover.c could not be compiled, so the screen flickers while the game starts." >&2
+  fi
   say "The game's own setup opens now"
   echo "  Click Next, and Next again. Leave the folder as it is; answer Yes if it asks to create it."
   echo "  Click Start, and at the end Exit."
@@ -167,6 +177,21 @@ cmd_install() {
 }
 
 # ── starting ────────────────────────────────────────────────────────────────
+# Beside the picture, white pieces of the game's window can stay, because nobody paints there.
+# bars.c paints them black, a few times while the game starts. Only for looks: without xdotool or
+# that program, it is left out.
+clean_bars() {
+  local pause window
+  command -v xdotool >/dev/null && [ -x "$bars" ] || return 0
+  for pause in 0.5 0.5 0.5 0.5 1 1 1 2 2 3 3 5 5 10; do
+    sleep "$pause"
+    for window in $(xdotool search --onlyvisible --class "$wmclass" 2>/dev/null); do
+      timeout 5 "$bars" "$window" 16 9 2>/dev/null || true
+    done
+  done
+}
+
+wmclass="fivenightsdemo.exe"
 
 cmd_play() { # alone | online
   local helpers=() helper file
@@ -176,6 +201,12 @@ cmd_play() { # alone | online
   flock -n 9 || die "the game is already open"
   # Nothing of Wine may keep that lock, some of it stays for a while: 9>&-
   wine_settings
+  clean_bars 9>&- &
+  helpers+=($!)
+  if [ -x "$cover" ] && [ -x "$bars" ]; then
+    "$cover" "$wmclass" "$bars" 16 9 >/dev/null 2>&1 9>&- &
+    helpers+=($!)
+  fi
   cd "$game/$(dirname "$program")"
   file="${program##*/}"
   "$WINE" "$file" >"$data/wine.log" 2>&1 9>&- || true
@@ -188,7 +219,7 @@ cmd_menu() {
   [ -f "$here/icon.png" ] || die "icon.png should be next to this script"
   mkdir -p "$share/applications" "$share/icons/hicolor/256x256/apps" "$data"
   # A copy, so that the menu entry keeps working when the download is deleted.
-  if [ "$here" != "$(cd "$data" && pwd)" ]; then cp -r "$here/$name" "$here/icon.png" "$data/"; fi
+  if [ "$here" != "$(cd "$data" && pwd)" ]; then cp -r "$here/$name" "$here/icon.png" "$here/bars.c" "$here/cover.c" "$data/"; fi
   cp "$here/icon.png" "$share/icons/hicolor/256x256/apps/$name.png"
   cat > "$share/applications/$name.desktop" <<ENTRY
 [Desktop Entry]
